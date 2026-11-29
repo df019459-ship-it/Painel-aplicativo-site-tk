@@ -50,6 +50,84 @@ function playlist(server) {
   endpoint.search = new URLSearchParams({username:server.user,password:server.password,type:'m3u_plus',output:'m3u8'}).toString();
   return {url:endpoint.href};
 }
+const verifyAccount = process.env.TWILIO_ACCOUNT_SID || '';
+const verifyToken = process.env.TWILIO_AUTH_TOKEN || '';
+const verifyService = process.env.TWILIO_VERIFY_SERVICE_SID || '';
+const automaticServer = Number(process.env.TK_TRIAL_SERVER || 1) - 1;
+const automaticMinutes = Number(process.env.TK_TRIAL_MINUTES || 120);
+const smsAttempts = new Map();
+const checkAttempts = new Map();
+let smsWindow = {until:0,count:0};
+
+function trialReady() {
+  return /^AC[a-f0-9]{32}$/i.test(verifyAccount) && verifyToken &&
+    /^VA[a-f0-9]{32}$/i.test(verifyService) &&
+    [0,1].includes(automaticServer) && db.servers[automaticServer].mode &&
+    Number.isInteger(automaticMinutes) && automaticMinutes >= 1 && automaticMinutes <= 1440;
+}
+function brazilianPhone(value) {
+  const raw = String(value || '');
+  if (!/^\+?[\d() .-]{10,25}$/.test(raw)) return '';
+  const digits = raw.replace(/\D/g,'');
+  const national = digits.length === 13 && digits.startsWith('55') ? digits.slice(2) : digits;
+  return /^[1-9]\d9\d{8}$/.test(national) ? '+55' + national : '';
+}
+function consume(store, key, limit, ms) {
+  const now = Date.now();
+  for (const [previous,entry] of store) if (entry.until <= now) store.delete(previous);
+  const entry = store.get(key) || {until:now+ms,count:0};
+  if (entry.count >= limit || (!store.has(key) && store.size >= 5000)) return false;
+  entry.count++;
+  store.set(key,entry);
+  return true;
+}
+async function verifySms(resource, fields) {
+  const target = new URL('https://verify.twilio.com/v2/Services/' + verifyService + '/' + resource);
+  const result = await fetch(target,{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{Authorization:'Basic ' + Buffer.from(verifyAccount+':'+verifyToken).toString('base64')},
+    body:new URLSearchParams(fields)
+  });
+  return {ok:result.ok,status:result.status,data:await result.json()};
+}
+async function automaticTrial(req,res,path) {
+  if (!trialReady()) return send(res,503,{error:'Teste automático indisponível. Fale com a equipe TK Play TV.'});
+  const input = await body(req);
+  const phone = brazilianPhone(input.phone);
+  if (!phone) return send(res,400,{error:'Informe um celular brasileiro com DDD.'});
+  try {
+    if (path === '/api/trial/start') {
+      const now = Date.now();
+      if (smsWindow.until <= now) smsWindow = {until:now+3600000,count:0};
+      if (smsWindow.count >= 30 || !consume(smsAttempts,phone,3,3600000))
+        return send(res,429,{error:'Limite temporário de SMS. Tente mais tarde.'});
+      smsWindow.count++;
+      const result = await verifySms('Verifications',{To:phone,Channel:'sms'});
+      if (!result.ok) return send(res,503,{error:'Não foi possível enviar o SMS. Confira o número ou tente mais tarde.'});
+      return send(res,200,{ok:true});
+    }
+    const code = String(input.code || '');
+    if (!/^\d{4,10}$/.test(code)) return send(res,400,{error:'Digite o código recebido por SMS.'});
+    if (!consume(checkAttempts,phone,10,900000))
+      return send(res,429,{error:'Limite de tentativas. Aguarde e peça outro SMS.'});
+    const result = await verifySms('VerificationCheck',{To:phone,Code:code});
+    if (!result.ok && ![400,404,429].includes(result.status))
+      return send(res,503,{error:'Não foi possível verificar o SMS agora. Tente novamente.'});
+    if (!result.ok || result.data.status !== 'approved' || result.data.to !== phone)
+      return send(res,403,{error:'Código incorreto ou vencido. Confira o SMS ou peça outro.'});
+    // Check and save without an await between them so concurrent verifications cannot mint two trials.
+    const existing = db.trials.find(trial => trial.verifiedTrialPhone === phone);
+    if (existing) return send(res,200,{code:existing.code});
+    const created = Date.now();
+    const trial = {code:randomBytes(12).toString('hex').toUpperCase(),name:'Teste automático',
+      contact:phone,verifiedTrialPhone:phone,server:automaticServer,created,
+      expires:created+automaticMinutes*60000,revoked:false};
+    save({...db,trials:[trial,...db.trials]});
+    return send(res,201,{code:trial.code});
+  } catch {
+    return send(res,503,{error:'Não foi possível concluir a verificação. Tente novamente.'});
+  }
+}
 const flat = existsSync(root + 'admin.html');
 const files = new Map([
   ['/', [flat ? 'index.html' : 'public/index.html', 'text/html']],
@@ -182,6 +260,8 @@ http.createServer(async (req,res) => {
       save(next);
       return send(res,200,trial);
     }
+    if (req.method === 'POST' && ['/api/trial/start','/api/trial/confirm'].includes(path))
+      return await automaticTrial(req,res,path);
     if (req.method === 'POST' && path === '/api/access') {
       const input = await body(req);
       const trial = db.trials.find(x => x.code === clean(input.code,24).toUpperCase());
