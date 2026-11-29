@@ -1,21 +1,11 @@
-# Teste automático por SMS
+# Teste automático por aparelho
 
-Publique os arquivos deste pacote na raiz do repositório do serviço existente. Mantenha o domínio e as configurações do painel. Use `npm run check` para build e `npm start` para iniciar.
+Publique os arquivos na raiz do repositório ligado ao serviço existente do Render. Se o painel já está no ar, também é possível substituir somente `server.mjs`. Mantenha `TK_ADMIN_PASSWORD` e os dados existentes. Use `npm run check` no build e `npm start` para iniciar.
 
-No painel, cadastre o servidor IPTV que atenderá aos testes. No Render, configure as variáveis a seguir e faça o deploy.
+Cadastre o Servidor 1 no painel ou configure `TK_TRIAL_SERVER=2` no Render para usar o Servidor 2. O padrão é 120 minutos. Configure `TK_TRIAL_MINUTES` para definir uma duração entre 1 e 1440 minutos. O teste direto dispensa telefone, SMS e Twilio.
 
-| Variável | Finalidade |
-|---|---|
-| `TK_ADMIN_PASSWORD` | Senha já usada no painel. |
-| `TWILIO_ACCOUNT_SID` | Account SID da conta Twilio. |
-| `TWILIO_AUTH_TOKEN` | Auth Token da conta Twilio. |
-| `TWILIO_VERIFY_SERVICE_SID` | SID do serviço Twilio Verify habilitado para SMS no Brasil. |
-| `TK_TRIAL_SERVER` | Servidor 1 ou 2. Padrão 1. |
-| `TK_TRIAL_MINUTES` | Duração de 1 a 1440 minutos. Padrão 120. |
-| `TK_DATA` | Diretório do banco de dados em armazenamento persistente. Preserve e migre o `db.json` existente antes de mudar o caminho. |
+No APK 1.4, confirme o endereço do serviço e toque em **Testar grátis**. O app envia uma representação do identificador do Android e a API registra um teste por identificador. A mesma solicitação retorna o código existente e conserva seu vencimento. O painel mostra o registro como **Teste automático**. Após vencer, o aplicativo exibe o QR Code de contratação.
 
-As três credenciais Twilio pertencem ao ambiente do servidor. O APK não as contém. Configure limites e permissões de SMS para o Brasil na conta do provedor, que pode cobrar pelo envio. A API limita o envio a 3 SMS por hora por número e a 30 por hora por instância. O registro de testes fica no mesmo banco de dados do painel. Mantenha uma instância da API por diretório de dados e preserve esse diretório entre deploys, reinícios e restaurações. No Render, para esse formato de banco, use um serviço com disco persistente.
+Este limite é por identificador do aparelho e perfil Android. Outro dispositivo ou perfil, redefinição do aparelho e clientes modificados podem contornar essa regra. O histórico de testes verificados por SMS é preservado, mas o sistema não associa automaticamente um telefone antigo a um aparelho.
 
-No APK 1.3, toque em **Testar grátis**, digite seu celular brasileiro com DDD, receba o SMS e confirme o código. O painel lista o acesso em **Clientes e acessos** como **Teste automático**, com o telefone e a validade. Após confirmar outro SMS com o mesmo telefone, o aplicativo recupera o acesso registrado, inclusive se estiver vencido ou revogado. Uma renovação pode ser feita pela equipe no painel.
-
-Para testar em Android TV, digite no controle remoto o número e depois o código recebido no celular. Se mudar de aparelho, confirme o mesmo número para recuperar o acesso existente.
+Mantenha o arquivo `db.json` em armazenamento persistente para preservar o histórico. Configure `TK_DATA` para um diretório no disco persistente e preserve o banco existente ao migrar. Execute uma instância da API por diretório de dados.
