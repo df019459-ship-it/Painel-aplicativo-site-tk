@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel · TK Play TV</title>
+<link rel="stylesheet" href="/tema.css"><link rel="stylesheet" href="/admin.css">
+<script src="/admin.js" defer></script>
+</head>
+<body class="workspace">
+<aside class="sidebar">
+  <a class="identity" href="#visao"><img src="/marca.jpg" alt=""><span><strong>TK Play TV</strong><small>Administração</small></span></a>
+  <nav aria-label="Painel">
+    <a href="#visao"><span aria-hidden="true">▦</span> Visão geral</a>
+    <a href="#acessos"><span aria-hidden="true">☷</span> Clientes e acessos</a>
+    <a href="#servidores"><span aria-hidden="true">▤</span> Servidores IPTV</a>
+  </nav>
+  <div class="sidebar-links"><a href="/">Site TK Play TV</a><a href="https://wa.me/5582996813027">Suporte pelo WhatsApp</a></div>
+</aside>
+<main class="dashboard">
+  <div class="topbar"><h1 id="page-title">Visão geral</h1><button id="new-trial" type="button">+ Gerar teste</button></div>
+  <div id="status" class="notice" role="status" aria-live="polite" hidden></div>
+  <section id="visao" class="screen">
+    <div id="metrics" class="metrics" aria-label="Resumo de acessos"></div>
+    <article>
+      <div class="section-title"><div><h2>Vencimentos nas próximas 24 horas</h2><p>Horário de Fortaleza</p></div><a href="#acessos">Ver todos os acessos</a></div>
+      <div class="table"><table><thead><tr><th>Cliente</th><th>Contato</th><th>Servidor</th><th>Vencimento</th></tr></thead><tbody id="upcoming"></tbody></table></div>
+    </article>
+  </section>
+  <section id="acessos" class="screen" hidden>
+    <article>
+      <div class="section-title"><div><h2>Clientes e acessos</h2><p>Horário de Fortaleza</p></div><p id="count"></p></div>
+      <div class="filters">
+        <label>Buscar<input id="query" type="search" placeholder="Nome, contato ou código"></label>
+        <label>Situação<select id="status-filter"><option value="">Todas</option><option>Ativo</option><option>Vence em breve</option><option>Vencido</option><option>Revogado</option></select></label>
+        <label>Servidor<select id="server-filter"><option value="">Todos</option></select></label>
+      </div>
+      <div class="table"><table><thead><tr><th>Cliente e contato</th><th>Servidor</th><th>Criação</th><th>Vencimento</th><th>Situação</th><th>Código e ações</th></tr></thead><tbody id="trials"></tbody></table></div>
+    </article>
+  </section>
+  <section id="servidores" class="screen" hidden><div class="server-grid" id="servers" aria-label="Servidores IPTV"></div></section>
+  <dialog id="create"><h2>Gerar teste</h2>
+<form id="trial"><div class="grid"><label>Nome<input name="name" required maxlength="160"></label><label>Contato do cliente<input name="contact" type="tel" required maxlength="160"></label><label>Servidor<select name="server" required></select></label><label>Validade<input type="number" name="duration" min="1" max="525600" value="2" required></label><label>Unidade<select name="unit"><option value="1">Horas</option><option value="0.016666666666666666">Minutos</option><option value="24">Dias</option></select></label></div><button>Gerar código</button><button type="button" class="secondary" id="cancel-create">Cancelar</button></form>
+  </dialog>
+<dialog id="edit"><form id="editForm"><h2>Editar acesso</h2><label>Servidor<select name="server" required></select></label><label>Nova validade em horas, a contar de agora<input name="hours" type="number" step="any" max="8760" placeholder="Em branco para manter a validade"></label><div class="toolbar"><button>Salvar</button><button type="button" class="secondary" id="cancel">Cancelar</button></div></form></dialog>
+<template id="serverTemplate"><form><fieldset><legend></legend><label>Nome do servidor<input name="name" required></label><label>Tipo de acesso<select name="mode"><option value="xtream">Servidor, usuário e senha</option><option value="url">URL M3U</option><option value="text">Lista M3U colada ou arquivo</option></select></label><label data-show="xtream text">URL base<input name="base" type="url" placeholder="https://servidor.exemplo"></label><label data-show="xtream">Usuário IPTV<input name="user" autocomplete="off"></label><label data-show="xtream">Senha IPTV<input name="password" type="password" autocomplete="new-password"></label><label data-show="url">URL M3U<input name="url" type="url"></label><label data-show="text">Arquivo M3U<input name="file" type="file" accept=".m3u,.m3u8,text/plain"></label><label data-show="text">Conteúdo M3U<textarea name="m3u" rows="4"></textarea></label><button>Salvar servidor</button></fieldset></form></template>
+</main>
+</body>
+</html>

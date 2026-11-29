@@ -1,0 +1,12 @@
+{
+  "name": "tk-play-tv",
+  "version": "2.0.2",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check admin.js"
+  }
+}
