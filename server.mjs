@@ -1,6 +1,9 @@
 import http from 'node:http';
 import { timingSafeEqual, randomBytes, createHash, createHmac } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, createReadStream, openSync, unlinkSync } from 'node:fs';
+import { open } from 'node:fs/promises';
+import { StringDecoder } from 'node:string_decoder';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -43,7 +46,13 @@ function url(value) {
   return parsed;
 }
 const clean = (value, limit = 160) => String(value ?? '').trim().slice(0, limit);
-function playlist(server) {
+function playlist(server,trial) {
+  if (server.mode === 'managed') {
+    const id = trialRef(trial.code);
+    const key = id + '.' + server.fileId;
+    const path = '/api/catalog/' + key + '.' + catalogSignature(key);
+    return {url:publicOrigin + path};
+  }
   if (server.mode === 'text') return { text:server.m3u, base:server.base };
   if (server.mode === 'url') return { url:server.url };
   const endpoint = new URL(server.base.replace(/\/+$/, '') + '/get.php');
@@ -74,6 +83,129 @@ async function automaticTrial(req,res) {
   save({...db,trials:[trial,...db.trials]});
   trialWindow.count++;
   return send(res,201,{code:trial.code});
+}
+const publicOrigin = (process.env.TK_PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL ||
+  'http://127.0.0.1:' + (process.env.PORT || 8080)).replace(/\/+$/, '');
+const catalogDir = dir + '/catalogos';
+const maxImportBytes = 100 * 1024 * 1024;
+const maxImportItems = 249999;
+mkdirSync(catalogDir,{recursive:true,mode:0o700});
+const catalogStats = db.servers.map(() => ({active:0,delivered:0,failed:0,checked:0}));
+const catalogEvents = [];
+const trialRef = code => digest(code).toString('hex').slice(0,32);
+const filePath = id => catalogDir + '/' + id + '.m3u';
+function catalogSignature(key) {
+  return createHmac('sha256',sessionKey).update('catalog:' + key).digest('hex');
+}
+function event(index,type,message) {
+  catalogEvents.unshift({at:Date.now(),server:index+1,type,message});
+  if (catalogEvents.length>40) catalogEvents.pop();
+}
+function replaceServer(index,server) {
+  const previous = db.servers[index];
+  const next = {...db,servers:db.servers.slice()};
+  next.servers[index] = server;
+  save(next);
+  if (previous.mode === 'managed' && previous.fileId !== server.fileId) {
+    try { unlinkSync(filePath(previous.fileId)); }
+    catch (error) { if (error.code !== 'ENOENT') event(index,'aviso','Não foi possível limpar o arquivo anterior.'); }
+  }
+}
+async function importCatalog(req,res,index) {
+  if (Number(req.headers['content-length']) > maxImportBytes)
+    return send(res,413,{error:'O arquivo ultrapassa 100 MiB.'});
+  const fileId = randomBytes(16).toString('hex');
+  const target = filePath(fileId);
+  const name = clean(decodeURIComponent(req.headers['x-tk-server-name'] || '')) || db.servers[index].name;
+  const input = await open(target,'wx',0o600);
+  const decoder = new StringDecoder('utf8');
+  let pending = '', bytes = 0, entries = 0, header = false, complete = false;
+  function inspect(raw) {
+    const line = raw.trim();
+    if (!line) return;
+    if (!header) {
+      if (!/^#EXTM3U\b/.test(line)) throw Error('O arquivo deve começar com #EXTM3U.');
+      header = true;
+      return;
+    }
+    if (line.startsWith('#EXT-X-STREAM-INF:') || line.startsWith('#EXT-X-TARGETDURATION:'))
+      throw Error('Para um stream HLS direto, configure a URL em Servidores IPTV.');
+    if (line.startsWith('#')) return;
+    if (!/^https?:\/\//i.test(line)) throw Error('Use um arquivo M3U com endereços HTTP ou HTTPS completos.');
+    if (++entries > maxImportItems) throw Error('A lista excede 249.999 itens.');
+  }
+  try {
+    try {
+      for await (const chunk of req.iterator({destroyOnReturn:false})) {
+        bytes += chunk.length;
+        if (bytes > maxImportBytes) throw Error('O arquivo ultrapassa 100 MiB.');
+        let offset = 0;
+        while (offset < chunk.length) {
+          const {bytesWritten} = await input.write(chunk,offset,chunk.length-offset);
+          if (!bytesWritten) throw Error('Gravação incompleta.');
+          offset += bytesWritten;
+        }
+        pending += decoder.write(chunk);
+        const lines = pending.split('\n');
+        pending = lines.pop();
+        for (const line of lines) inspect(line);
+        if (pending.length > 1_000_000) throw Error('A lista contém uma linha longa demais.');
+      }
+      inspect(pending + decoder.end());
+      if (!entries) throw Error('Nenhum item válido foi encontrado.');
+      await input.sync();
+    } finally {
+      await input.close();
+    }
+    const server = {name,mode:'managed',fileId,entries,bytes,importedAt:Date.now()};
+    replaceServer(index,server);
+    complete = true;
+    event(index,'importação',entries.toLocaleString('pt-BR') + ' itens importados.');
+    return send(res,201,{ok:true,entries,bytes});
+  } catch (error) {
+    event(index,'erro','A importação não foi concluída.');
+    req.resume();
+    throw error;
+  } finally {
+    if (!complete) {
+      try { unlinkSync(target); } catch {}
+    }
+  }
+}
+async function deliverCatalog(req,res,path) {
+  const match = /^\/api\/catalog\/([a-f0-9]{32})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(path);
+  if (!match || !equal(match[3],catalogSignature(match[1]+'.'+match[2])))
+    return send(res,403,{error:'Lista protegida.'});
+  const trial = db.trials.find(item => trialRef(item.code) === match[1]);
+  if (!trial || trial.revoked || trial.expires <= Date.now())
+    return send(res,403,{error:'Acesso vencido ou revogado.'});
+  const index = trial.server;
+  const server = db.servers[index];
+  const stats = catalogStats[index];
+  if (server.mode !== 'managed' || server.fileId !== match[2])
+    return send(res,409,{error:'A lista mudou. Atualize o catálogo.'});
+  let fd;
+  try { fd = openSync(filePath(server.fileId),'r'); }
+  catch {
+    stats.failed++;
+    event(index,'erro','Arquivo indisponível no armazenamento.');
+    return send(res,503,{error:'Arquivo da lista indisponível.'});
+  }
+  stats.active++;
+  try {
+    res.writeHead(200,{
+      'Content-Type':'application/x-mpegURL; charset=utf-8','Content-Length':server.bytes,
+      'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'
+    });
+    await pipeline(createReadStream(filePath(server.fileId),{fd}),res);
+    stats.delivered++;
+    event(index,'entrega','Lista enviada ao aplicativo.');
+  } catch {
+    stats.failed++;
+    event(index,'erro','Transferência interrompida.');
+  } finally {
+    stats.active--;
+  }
 }
 const flat = existsSync(root + 'admin.html');
 const files = new Map([
@@ -145,6 +277,11 @@ http.createServer(async (req,res) => {
         if (req.method === 'GET' && path === '/admin') return loginPage(res);
         return send(res,401,{error:'Faça login.'});
       }
+      if (req.method === 'PUT' && /^\/api\/admin\/catalog\/[12]$/.test(path)) {
+        if (req.headers['content-type'] !== 'application/octet-stream')
+          return send(res,415,{error:'Envie um arquivo M3U.'});
+        return await importCatalog(req,res,Number(path.at(-1))-1);
+      }
       if (req.method !== 'GET' && !(req.headers['content-type'] || '').startsWith('application/json'))
         return send(res,415,{error:'Envie JSON.'});
     }
@@ -154,6 +291,17 @@ http.createServer(async (req,res) => {
       return res.end(readFileSync(root + file));
     }
     if (req.method === 'GET' && path === '/api/admin/state') return send(res,200,db);
+    if (req.method === 'GET' && path === '/api/admin/diagnostics') {
+      const now = Date.now();
+      const servers = db.servers.map((server,index)=>({
+        name:server.name,mode:server.mode || '',entries:server.entries || 0,bytes:server.bytes || 0,
+        importedAt:server.importedAt || null,available:server.mode === 'managed' && existsSync(filePath(server.fileId)),
+        accesses:db.trials.filter(trial=>trial.server===index && !trial.revoked && trial.expires>now).length,
+        ...catalogStats[index]
+      }));
+      return send(res,200,{now,servers,events:catalogEvents});
+    }
+    if (req.method === 'GET' && path.startsWith('/api/catalog/')) return await deliverCatalog(req,res,path);
     if (req.method === 'PUT' && /^\/api\/admin\/server\/[12]$/.test(path)) {
       const index = Number(path.at(-1)) - 1;
       const input = await body(req);
@@ -170,9 +318,8 @@ http.createServer(async (req,res) => {
         if (!/^#EXTM3U\b/.test(server.m3u)) throw Error('A lista deve começar com #EXTM3U.');
         server.base = input.base ? url(input.base).href : '';
       } else throw Error('Selecione o tipo de lista.');
-      const next = structuredClone(db);
-      next.servers[index] = server;
-      save(next);
+      replaceServer(index,server);
+      event(index,'configuração','Fonte do servidor atualizada.');
       return send(res,200,{ok:true});
     }
     if (req.method === 'POST' && path === '/api/admin/trial') {
@@ -216,7 +363,8 @@ http.createServer(async (req,res) => {
       const details = { expires:trial.expires,created:trial.created,now,name:trial.name };
       if (trial.revoked || trial.expires <= now) return send(res,403,{...details,status:'expired'});
       const server = db.servers[trial.server];
-      return send(res,200,{...details,status:'active',server:server.name,playlist:playlist(server)});
+      catalogStats[trial.server].checked++;
+      return send(res,200,{...details,status:'active',server:server.name,playlist:playlist(server,trial)});
     }
     send(res,404,{error:'Página não encontrada.'});
   } catch (error) {

@@ -13,6 +13,7 @@
     <a href="#visao"><span aria-hidden="true">▦</span> Visão geral</a>
     <a href="#acessos"><span aria-hidden="true">☷</span> Clientes e acessos</a>
     <a href="#servidores"><span aria-hidden="true">▤</span> Servidores IPTV</a>
+    <a href="#diagnostico"><span aria-hidden="true">◉</span> Diagnóstico IPTV</a>
   </nav>
   <div class="sidebar-links"><a href="/">Site TK Play TV</a><a href="https://wa.me/5582996813027">Suporte pelo WhatsApp</a></div>
 </aside>
@@ -38,11 +39,18 @@
     </article>
   </section>
   <section id="servidores" class="screen" hidden><div class="server-grid" id="servers" aria-label="Servidores IPTV"></div></section>
+  <section id="diagnostico" class="screen" hidden>
+    <div class="section-title"><div><h2>Diagnóstico IPTV</h2><p id="diagnostic-time" role="status">Consultando o servidor…</p></div><a href="#servidores">Importar ou trocar lista</a></div>
+    <div id="diagnostic-servers" class="server-grid"></div>
+    <article><h2>Últimas atividades</h2>
+      <div class="table"><table><thead><tr><th>Horário de Fortaleza</th><th>Servidor</th><th>Evento</th><th>Detalhe</th></tr></thead><tbody id="diagnostic-events"></tbody></table></div>
+    </article>
+  </section>
   <dialog id="create"><h2>Gerar teste</h2>
 <form id="trial"><div class="grid"><label>Nome<input name="name" required maxlength="160"></label><label>Contato do cliente<input name="contact" type="tel" required maxlength="160"></label><label>Servidor<select name="server" required></select></label><label>Validade<input type="number" name="duration" min="1" max="525600" value="2" required></label><label>Unidade<select name="unit"><option value="1">Horas</option><option value="0.016666666666666666">Minutos</option><option value="24">Dias</option></select></label></div><button>Gerar código</button><button type="button" class="secondary" id="cancel-create">Cancelar</button></form>
   </dialog>
 <dialog id="edit"><form id="editForm"><h2>Editar acesso</h2><label>Servidor<select name="server" required></select></label><label>Nova validade em horas, a contar de agora<input name="hours" type="number" step="any" max="8760" placeholder="Em branco para manter a validade"></label><div class="toolbar"><button>Salvar</button><button type="button" class="secondary" id="cancel">Cancelar</button></div></form></dialog>
-<template id="serverTemplate"><form><fieldset><legend></legend><label>Nome do servidor<input name="name" required></label><label>Tipo de acesso<select name="mode"><option value="xtream">Servidor, usuário e senha</option><option value="url">URL M3U</option><option value="text">Lista M3U colada ou arquivo</option></select></label><label data-show="xtream text">URL base<input name="base" type="url" placeholder="https://servidor.exemplo"></label><label data-show="xtream">Usuário IPTV<input name="user" autocomplete="off"></label><label data-show="xtream">Senha IPTV<input name="password" type="password" autocomplete="new-password"></label><label data-show="url">URL M3U<input name="url" type="url"></label><label data-show="text">Arquivo M3U<input name="file" type="file" accept=".m3u,.m3u8,text/plain"></label><label data-show="text">Conteúdo M3U<textarea name="m3u" rows="4"></textarea></label><button>Salvar servidor</button></fieldset></form></template>
+<template id="serverTemplate"><form><fieldset><legend></legend><label>Nome do servidor<input name="name" required></label><label>Tipo de acesso<select name="mode"><option value="xtream">Servidor, usuário e senha</option><option value="url">URL M3U</option><option value="managed">Importar arquivo M3U para o app</option><option value="text">Colar texto M3U</option></select></label><label data-show="xtream text">URL base<input name="base" type="url" placeholder="https://servidor.exemplo"></label><label data-show="xtream">Usuário IPTV<input name="user" autocomplete="off"></label><label data-show="xtream">Senha IPTV<input name="password" type="password" autocomplete="new-password"></label><label data-show="url">URL M3U<input name="url" type="url"></label><label data-show="managed">Arquivo M3U ou M3U8, até 100 MiB<input name="file" type="file" accept=".m3u,.m3u8,text/plain"></label><p class="import-info" data-show="managed"></p><label data-show="text">Conteúdo M3U<textarea name="m3u" rows="4"></textarea></label><button>Salvar servidor</button></fieldset></form></template>
 </main>
 </body>
 </html>

@@ -44,3 +44,8 @@
 .dashboard fieldset legend{padding:0 7px;color:var(--lime);font-weight:750}
 @media(max-width:1020px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard{padding-inline:20px}}
 @media(max-width:760px){.workspace{display:block}.sidebar{position:static;height:auto;padding:13px;border-right:0;border-bottom:1px solid var(--line)}.identity{padding:0 6px 10px}.sidebar nav{display:flex;flex-wrap:wrap}.sidebar nav a{padding:8px;font-size:.84rem}.sidebar-links{display:none}.dashboard{padding:16px 12px 36px}.server-grid,.filters{grid-template-columns:1fr}.topbar button{padding:8px 11px;font-size:.9rem}.section-title{align-items:flex-start}}
+#diagnostico dl{display:grid;grid-template-columns:1fr auto;gap:6px 14px;margin:16px 0}
+#diagnostico dt{color:var(--dim)}
+#diagnostico dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#diagnostico a{color:var(--lime)}
+.import-info{font-size:.9rem}

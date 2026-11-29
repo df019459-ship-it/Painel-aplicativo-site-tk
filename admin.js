@@ -23,6 +23,28 @@ async function request(path,method='GET',input) {
   if (!response.ok) throw Error(value.error);
   return value;
 }
+function uploadCatalog(index,file,name) {
+  return new Promise((resolve,reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT','/api/admin/catalog/'+(index+1));
+    request.setRequestHeader('Content-Type','application/octet-stream');
+    request.setRequestHeader('X-TK-Server-Name',encodeURIComponent(name));
+    request.upload.onprogress = event => {
+      if (event.lengthComputable && event.total)
+        report('Enviando arquivo · '+Math.round(event.loaded/event.total*100)+'%');
+    };
+    request.upload.onload = () => report('Arquivo enviado. Validando a lista…');
+    request.onerror = () => reject(Error('A conexão caiu durante a importação.'));
+    request.onload = () => {
+      let result;
+      try { result = JSON.parse(request.responseText); }
+      catch { return reject(Error('A hospedagem interrompeu o upload. Confira o tamanho do arquivo.')); }
+      if (request.status < 200 || request.status >= 300) return reject(Error(result.error || 'Importação recusada.'));
+      resolve(result);
+    };
+    request.send(file);
+  });
+}
 function run(action) {
   return async event => {
     event?.preventDefault();
@@ -39,11 +61,12 @@ function button(label,action) {
 }
 let selected;
 let state = {servers: [], trials: []};
-const sections = {'visao':'Visão geral','acessos':'Clientes e acessos','servidores':'Servidores IPTV'};
+const sections = {'visao':'Visão geral','acessos':'Clientes e acessos','servidores':'Servidores IPTV','diagnostico':'Diagnóstico IPTV'};
 function navigate() {
   const hash = location.hash.slice(1);
   const current = Object.hasOwn(sections, hash) ? hash : 'visao';
   $('page-title').textContent = sections[current];
+  if (current === 'diagnostico') queueMicrotask(refreshDiagnostics);
   for (const id of Object.keys(sections)) $(id).hidden = id !== current;
   for (const link of document.querySelectorAll('.sidebar nav a')) {
     if (link.hash === '#' + current) link.setAttribute('aria-current','page');
@@ -83,25 +106,47 @@ async function refresh(renderServers=false) {
   if (renderServers) $('servers').replaceChildren(...servers.map((server,index) => {
     const form = $('serverTemplate').content.firstElementChild.cloneNode(true);
     form.querySelector('legend').textContent = 'Servidor ' + (index+1);
-    for (const [key,value] of Object.entries(server)) form.elements[key].value = value;
+    for (const [key,value] of Object.entries(server)) {
+      if (form.elements[key]) form.elements[key].value = value;
+    }
+    const importInfo = form.querySelector('.import-info');
+    function showImport(entries) {
+      importInfo.textContent = entries ? entries.toLocaleString('pt-BR') +
+        ' itens na lista publicada. Selecione outro arquivo para trocar.' :
+        'Depois de salvar, o arquivo será entregue pelo painel aos acessos deste servidor.';
+    }
+    showImport(server.entries);
     function toggle() {
       for (const label of form.querySelectorAll('[data-show]')) {
         label.hidden = !label.dataset.show.split(' ').includes(form.elements.mode.value);
-        label.firstElementChild.disabled = label.hidden;
+        if (label.firstElementChild) label.firstElementChild.disabled = label.hidden;
       }
     }
     form.elements.mode.onchange = toggle;
-    form.elements.file.onchange = run(async () => {
-      const file = form.elements.file.files[0];
-      if (file && file.size > 2_000_000) throw Error('Arquivo acima de 2 MB.');
-      if (file) form.elements.m3u.value = await file.text();
-    });
     form.onsubmit = run(async () => {
       const input = data(form);
       delete input.file;
-      await request('server/'+(index+1),'PUT',input);
-      await refresh();
-      report('Servidor salvo.');
+      const saveButton = form.querySelector('button');
+      saveButton.disabled = true;
+      try {
+        if (input.mode === 'managed') {
+          const file = form.elements.file.files[0];
+          if (!file) throw Error('Selecione o arquivo M3U para importar ou trocar.');
+          if (file.size > 100 * 1024 * 1024) throw Error('O arquivo ultrapassa 100 MiB.');
+          report('Importando a lista do Servidor ' + (index+1) + '…');
+          const result = await uploadCatalog(index,file,input.name);
+          form.elements.file.value = '';
+          showImport(result.entries);
+          report(result.entries.toLocaleString('pt-BR') + ' itens importados. A lista já está disponível para o app.');
+        } else {
+          await request('server/'+(index+1),'PUT',input);
+          showImport(0);
+          report('Servidor salvo.');
+        }
+        await refresh();
+      } finally {
+        saveButton.disabled = false;
+      }
     });
     toggle();
     return form;
@@ -199,3 +244,54 @@ $('editForm').onsubmit = run(async () => {
 $('cancel').onclick=()=> $('edit').close();
 run(()=>refresh(true))();
 setInterval(renderAccess,60000);
+
+
+let diagnosticsBusy = false;
+async function refreshDiagnostics() {
+  if (diagnosticsBusy || location.hash !== '#diagnostico' || document.hidden) return;
+  diagnosticsBusy = true;
+  try {
+    const {now,servers,events} = await request('diagnostics');
+    $('diagnostic-time').textContent = 'Atualizado às '+new Intl.DateTimeFormat('pt-BR',{
+      timeStyle:'medium',timeZone:'America/Fortaleza'
+    }).format(now)+' · Horário de Fortaleza';
+    $('diagnostic-servers').replaceChildren(...servers.map((server,index)=>{
+      const card = document.createElement('article');
+      const title = document.createElement('h2');
+      title.textContent = server.name;
+      const status = document.createElement('p');
+      status.textContent = server.mode === 'managed' ? (server.available ? 'Arquivo disponível no painel' : 'Arquivo indisponível') :
+        server.mode === 'text' ? 'Lista colada no painel' : server.mode ? 'Fonte externa' : 'Aguardando configuração';
+      const summary = document.createElement('dl');
+      for (const [label,value] of [
+        ['Itens importados',server.entries],['Tamanho do arquivo',(server.bytes/1048576).toFixed(1)+' MiB'],
+        ['Acessos ativos',server.accesses],['Validações do app',server.checked],
+        ['Envios em andamento',server.active],['Listas enviadas',server.delivered],
+        ['Falhas de envio',server.failed],['Última importação',server.importedAt ? date.format(server.importedAt) : '—']
+      ]) {
+        const term = document.createElement('dt');
+        const valueCell = document.createElement('dd');
+        term.textContent = label;
+        valueCell.textContent = typeof value === 'number' ? value.toLocaleString('pt-BR') : value;
+        summary.append(term,valueCell);
+      }
+      const link = document.createElement('a');
+      link.href='#servidores';
+      link.textContent='Configurar Servidor '+(index+1);
+      card.append(title,status,summary,link);
+      return card;
+    }));
+    const rows = events.map(item=>{
+      const row=document.createElement('tr');
+      for (const value of [date.format(item.at),'Servidor '+item.server,item.type,item.message])
+        row.insertCell().textContent=value;
+      return row;
+    });
+    $('diagnostic-events').replaceChildren(...(rows.length ? rows : [emptyRow(4,'Nenhuma atividade desde a inicialização.')]));
+  } catch(error) {
+    $('diagnostic-time').textContent='Não foi possível atualizar o diagnóstico. '+error.message;
+  } finally {
+    diagnosticsBusy = false;
+  }
+}
+setInterval(refreshDiagnostics,5000);
