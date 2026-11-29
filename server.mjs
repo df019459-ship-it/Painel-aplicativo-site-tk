@@ -83,7 +83,7 @@ function loginPage(res, failed = false) {
   <main class="admin"><article><h1>Entrar no painel</h1>
   ${failed ? '<p role="alert">Usuário ou senha inválidos.</p>' : ''}
   <form method="post" action="/admin/login">
-  <label>Usuário<input name="username" autocomplete="username" required></label>
+  <label>Usuário<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin" required></label>
   <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
   <button>Entrar</button></form></article></main></body></html>`);
 }
@@ -99,7 +99,8 @@ async function login(req,res) {
   }
   const form = new URLSearchParams(raw);
   const validPassword = equal(form.get('password') || '',password);
-  if (form.get('username') !== 'admin' || !validPassword) return loginPage(res,true);
+  const username = (form.get('username') || '').trim().toLowerCase();
+  if (username !== 'admin' || !validPassword) return loginPage(res,true);
   const token = (Date.now()+sessionSeconds*1000) + '.' + randomBytes(16).toString('hex');
   res.writeHead(303,{'Location':'/admin','Cache-Control':'no-store',
     'Set-Cookie':`tk_admin=${token}.${sign(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${sessionSeconds}${secureCookie}`});
